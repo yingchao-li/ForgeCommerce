@@ -1,0 +1,1 @@
+{ "name": "@forgecommerce/api-contracts", "version": "1.0.0", "private": true, "scripts": { "export": "cd ../../apps/api && .venv/bin/python -m forge_api.export_openapi ../../packages/api-contracts/openapi.json" } }

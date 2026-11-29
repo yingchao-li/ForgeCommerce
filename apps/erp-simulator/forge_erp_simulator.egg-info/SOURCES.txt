@@ -1,0 +1,8 @@
+pyproject.toml
+erp_sim/__init__.py
+erp_sim/main.py
+forge_erp_simulator.egg-info/PKG-INFO
+forge_erp_simulator.egg-info/SOURCES.txt
+forge_erp_simulator.egg-info/dependency_links.txt
+forge_erp_simulator.egg-info/requires.txt
+forge_erp_simulator.egg-info/top_level.txt

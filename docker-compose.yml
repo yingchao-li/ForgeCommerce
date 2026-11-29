@@ -1,0 +1,63 @@
+# ForgeCommerce demo stack. Run ./infrastructure/scripts/bootstrap-env.sh first (creates .env with random secrets).
+# NOTE: authored but not executed in the build environment (no Docker daemon there); see docs/testing/TEST_REPORT.md.
+name: forgecommerce
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-forge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run infrastructure/scripts/bootstrap-env.sh}
+      POSTGRES_DB: ${POSTGRES_DB:-forgecommerce}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  erp-simulator:
+    build: ./apps/erp-simulator
+    environment:
+      ERP_ADMIN_TOKEN: ${ERP_ADMIN_TOKEN:?run infrastructure/scripts/bootstrap-env.sh}
+      ERP_CALLBACK_SECRET: ${ERP_CALLBACK_SECRET:?}
+      FORGE_CALLBACK_URL: http://api:8000/api/v1/integration/erp/events
+    volumes: [erpdata:/data]
+    ports: ["9000:9000"]
+
+  api:
+    build: ./apps/api
+    depends_on:
+      db: {condition: service_healthy}
+      erp-simulator: {condition: service_started}
+    environment:
+      ENVIRONMENT: demo
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-forge}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-forgecommerce}
+      JWT_SECRET: ${JWT_SECRET:?run infrastructure/scripts/bootstrap-env.sh}
+      DEMO_MODE: ${DEMO_MODE:-true}
+      SEED_ON_START: ${SEED_ON_START:-true}
+      SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:-}
+      ERP_BASE_URL: http://erp-simulator:9000
+      ERP_ADMIN_TOKEN: ${ERP_ADMIN_TOKEN}
+      ERP_CALLBACK_SECRET: ${ERP_CALLBACK_SECRET}
+      RUN_EMBEDDED_WORKER: "true"
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:3001}
+    ports: ["8000:8000"]
+
+  storefront:
+    build:
+      context: ./apps/storefront
+      args: {API_INTERNAL_URL: "http://api:8000"}
+    depends_on: [api]
+    ports: ["3000:3000"]
+
+  admin:
+    build:
+      context: ./apps/admin
+      args: {API_INTERNAL_URL: "http://api:8000"}
+    depends_on: [api]
+    ports: ["3001:3001"]
+
+volumes:
+  pgdata:
+  erpdata:

@@ -1,0 +1,111 @@
+# NOTE: authored locally; it has not been run on GitHub yet. The commands inside were each run locally (see docs/testing/TEST_REPORT.md).
+name: ci
+on:
+  push: {branches: [main]}
+  pull_request:
+permissions: {contents: read}
+concurrency: {group: "ci-${{ github.ref }}", cancel-in-progress: true}
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: apps/api}}
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: {POSTGRES_USER: forge, POSTGRES_PASSWORD: ci-only-throwaway, POSTGRES_DB: forge_test}
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U forge" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://forge:ci-only-throwaway@localhost:5432/forge_test
+      JWT_SECRET: ci-only-jwt-secret-ci-only-jwt-secret-0000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -e ../erp-simulator -e ".[dev]"
+      - run: ruff check .
+      - run: mypy forge_api
+      - run: pytest -q --cov=forge_api --cov-report=term --cov-fail-under=85
+      - name: Migrations apply to an empty database and match the models
+        run: |
+          DATABASE_URL=$TEST_DATABASE_URL alembic upgrade head
+          DATABASE_URL=$TEST_DATABASE_URL alembic check
+      - name: Dependency audit
+        run: pip-audit --skip-editable
+
+  erp-simulator:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: apps/erp-simulator}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -e ".[dev]" httpx
+      - run: pytest -q
+
+  storefront:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: apps/storefront}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm, cache-dependency-path: apps/storefront/package-lock.json}
+      - run: npm ci
+      - run: npm run lint
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+
+  admin:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: apps/admin}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: pnpm, cache-dependency-path: apps/admin/pnpm-lock.yaml}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: npx tsc --noEmit
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm audit --prod --audit-level=high
+
+  contracts-and-tokens:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node packages/design-tokens/check-tokens.mjs
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: gitleaks/gitleaks-action@v2
+        env: {GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
+
+  e2e:
+    needs: [api, storefront, admin]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create .env with random secrets and start the stack
+        run: |
+          ./infrastructure/scripts/bootstrap-env.sh
+          docker compose up -d --build --wait
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - working-directory: tests/e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: playwright-report, path: tests/e2e/playwright-report}
+      - if: failure()
+        run: docker compose logs --no-color | tail -300
