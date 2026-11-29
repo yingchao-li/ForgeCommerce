@@ -26,7 +26,7 @@ export async function signInStorefront(page: Page, personaLabel: RegExp) {
 export async function signInAdmin(page: Page) {
   await page.goto(`${ADMIN}/sign-in`)
   await page.getByRole("button", { name: /Platform Operator/ }).click()
-  await expect(page).toHaveURL(/\/overview/)
+  await expect(page).toHaveURL(`${ADMIN}/`)
 }
 
 export const ADDRESS = { company: "E2E GmbH", street: "Teststraße 1", postal: "90402", city: "Nürnberg", country: "DE" }
