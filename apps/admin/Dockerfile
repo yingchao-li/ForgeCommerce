@@ -7,7 +7,7 @@ COPY . .
 # The browser calls /api/v1 on this app; Next proxies it to the API (rewrites are evaluated at build time).
 ARG API_INTERNAL_URL=http://api:8000
 ENV API_INTERNAL_URL=$API_INTERNAL_URL NEXT_TELEMETRY_DISABLED=1
-RUN pnpm build
+RUN mkdir -p public && pnpm build
 
 FROM node:22-alpine
 WORKDIR /app
